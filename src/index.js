@@ -6,6 +6,7 @@ import readline from 'readline';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { MessageHandler } from './handler.js';
+import { installSoundStickerSupport } from './utils/soundSticker.js';
 import { db } from './database.js';
 import {
   antiDeleteTracker,
@@ -56,6 +57,7 @@ process.on('unhandledRejection', (reason) => {
 });
 
 async function startBot() {
+  installSoundStickerSupport();
   console.log('\n=============================================');
   console.log('🤖 Iniciando Bot de WhatsApp (Kyoto)...');
   console.log('=============================================');
