@@ -1,4 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { downloadBaileysMedia } from '../../utils/media.js';
 
 export default {
   name: 'shazam',
@@ -36,11 +36,7 @@ export default {
       // Descargar fragmento para identificación
       const node = audioNode || videoNode;
       const type = audioNode ? 'audio' : 'video';
-      const stream = await downloadContentFromMessage(node, type);
-      let buffer = Buffer.from([]);
-      for await (const chunk of stream) {
-        buffer = Buffer.concat([buffer, chunk]);
-      }
+      const buffer = await downloadBaileysMedia(node, type);
 
       // Respuesta asistida con enlaces de reconocimiento acústico
       const text = [

@@ -1,5 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
-import { imageToWebp } from '../../utils/media.js';
+import { downloadBaileysMedia, imageToWebp } from '../../utils/media.js';
 
 export default {
   name: 'rembg',
@@ -20,11 +19,7 @@ export default {
     await sock.sendMessage(remoteJid, { react: { text: '✂️', key: msg.key } });
 
     try {
-      const stream = await downloadContentFromMessage(imageNode, 'image');
-      let buffer = Buffer.from([]);
-      for await (const chunk of stream) {
-        buffer = Buffer.concat([buffer, chunk]);
-      }
+      const buffer = await downloadBaileysMedia(imageNode, 'image');
 
       // Convertir a sticker transparente optimizado
       const stickerBuffer = await imageToWebp(buffer);

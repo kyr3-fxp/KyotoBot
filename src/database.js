@@ -27,15 +27,51 @@ function readJson(file, defaultValue = {}) {
   }
 }
 
-function writeJson(file, data) {
-  try {
-    const tempFile = `${file}.tmp`;
-    fs.writeFileSync(tempFile, JSON.stringify(data, null, 2), 'utf-8');
-    fs.renameSync(tempFile, file);
-  } catch (err) {
-    console.error(`[DB] Error al escribir ${file}:`, err);
-  }
+const pendingWrites = new Map();
+let writeTimer = null;
+let writeChain = Promise.resolve();
+
+function scheduleWrites() {
+  if (writeTimer || pendingWrites.size === 0) return;
+  writeTimer = setTimeout(() => {
+    writeTimer = null;
+    flushWrites().catch((err) => console.error('[DB] Error al guardar cambios:', err));
+  }, 200);
 }
+
+async function flushWrites() {
+  if (pendingWrites.size === 0) return writeChain;
+
+  const batch = [...pendingWrites.entries()];
+  for (const [file] of batch) pendingWrites.delete(file);
+
+  writeChain = writeChain.then(async () => {
+    for (const [file, content] of batch) {
+      const tempFile = `${file}.tmp`;
+      try {
+        await fs.promises.writeFile(tempFile, content, 'utf-8');
+        await fs.promises.rename(tempFile, file);
+      } catch (err) {
+        console.error(`[DB] Error al escribir ${file}:`, err);
+        try { await fs.promises.unlink(tempFile); } catch {}
+      }
+    }
+  });
+
+  await writeChain;
+  scheduleWrites();
+}
+
+function writeJson(file, data) {
+  pendingWrites.set(file, JSON.stringify(data, null, 2));
+  scheduleWrites();
+}
+
+process.once('beforeExit', async () => {
+  if (writeTimer) clearTimeout(writeTimer);
+  writeTimer = null;
+  await flushWrites();
+});
 
 class Database {
   constructor() {

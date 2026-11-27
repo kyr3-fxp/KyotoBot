@@ -4,6 +4,7 @@ import path from 'path';
 import { randomBytes } from 'crypto';
 import ffmpeg from 'fluent-ffmpeg';
 import { generateWAMessageFromContent, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys';
+import { runMediaTask } from './mediaQueue.js';
 
 const AUDIO_FIELD_TAG = (26 << 3) | 2;
 const registeredAudio = new Map();
@@ -77,12 +78,12 @@ async function makeWaveform(audio) {
 }
 
 export async function sendSoundSticker(sock, remoteJid, stickerBuffer, videoBuffer, seconds, quoted) {
-  const audioBuffer = await encodeOggAudio(videoBuffer, seconds);
+  const audioBuffer = await runMediaTask(() => encodeOggAudio(videoBuffer, seconds));
   const upload = { upload: sock.waUploadToServer };
   const [uploadedAudio, uploadedSticker, waveform] = await Promise.all([
     prepareWAMessageMedia({ audio: audioBuffer, mimetype: 'audio/ogg; codecs=opus', seconds }, upload),
     prepareWAMessageMedia({ sticker: stickerBuffer, isAnimated: true }, upload),
-    makeWaveform(audioBuffer)
+    runMediaTask(() => makeWaveform(audioBuffer))
   ]);
   const audio = uploadedAudio.audioMessage;
   const audioBytes = proto.Message.AudioMessage.encode(proto.Message.AudioMessage.create({

@@ -1,5 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
-import { imageToWebp, videoToWebp } from '../../utils/media.js';
+import { downloadBaileysMedia, imageToWebp, videoToWebp } from '../../utils/media.js';
 import { sendSoundSticker } from '../../utils/soundSticker.js';
 
 export default {
@@ -26,11 +25,7 @@ export default {
       });
 
       if (imageNode) {
-        const stream = await downloadContentFromMessage(imageNode, 'image');
-        let buffer = Buffer.from([]);
-        for await (const chunk of stream) {
-          buffer = Buffer.concat([buffer, chunk]);
-        }
+        const buffer = await downloadBaileysMedia(imageNode, 'image');
 
         const stickerWebp = await imageToWebp(buffer);
         await sock.sendMessage(remoteJid, { sticker: stickerWebp }, { quoted: msg });
@@ -43,11 +38,7 @@ export default {
           return;
         }
 
-        const stream = await downloadContentFromMessage(videoNode, 'video');
-        let buffer = Buffer.from([]);
-        for await (const chunk of stream) {
-          buffer = Buffer.concat([buffer, chunk]);
-        }
+        const buffer = await downloadBaileysMedia(videoNode, 'video');
 
         const stickerWebp = await videoToWebp(buffer);
         const seconds = Math.max(1, Math.min(6, Math.ceil(Number(videoNode.seconds) || 6)));

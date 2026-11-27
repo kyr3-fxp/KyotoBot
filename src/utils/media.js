@@ -6,6 +6,9 @@ import os from 'os';
 import { randomBytes } from 'crypto';
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
 import { addKyotoStickerMetadata } from './stickerMetadata.js';
+import { runMediaDownload, runMediaTask } from './mediaQueue.js';
+
+const MAX_MEDIA_BYTES = 32 * 1024 * 1024;
 
 // Configurar binario de ffmpeg de manera segura para cualquier SO (Windows, Linux, Android/Termux)
 if (fs.existsSync('/data/data/com.termux/files/usr/bin/ffmpeg')) {
@@ -52,11 +55,12 @@ async function getSharp() {
 /**
  * Descarga contenido multimedia (imagen, gif, video) y devuelve un Buffer seguro
  */
-export async function downloadMediaBuffer(url, timeout = 5000) {
+async function downloadMediaBufferInternal(url, timeout = 5000) {
   if (!url) throw new Error('URL vacía para descarga de multimedia');
   const res = await axios.get(url, {
     responseType: 'arraybuffer',
     timeout,
+    maxContentLength: MAX_MEDIA_BYTES,
     headers: {
       'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) KyotoBot/1.0',
       Accept: '*/*'
@@ -65,23 +69,44 @@ export async function downloadMediaBuffer(url, timeout = 5000) {
   return Buffer.from(res.data);
 }
 
+export function downloadMediaBuffer(url, timeout = 5000) {
+  return runMediaDownload(() => downloadMediaBufferInternal(url, timeout));
+}
+
 /**
  * Descarga el contenido multimedia de un nodo de Baileys a Buffer de forma segura
  */
-export async function downloadBaileysMedia(mediaNode, type) {
+async function downloadBaileysMediaInternal(mediaNode, type) {
   if (!mediaNode || !type) return null;
-  const stream = await downloadContentFromMessage(mediaNode, type);
-  let buffer = Buffer.from([]);
-  for await (const chunk of stream) {
-    buffer = Buffer.concat([buffer, chunk]);
+  const declaredSize = Number(mediaNode.fileLength);
+  if (Number.isFinite(declaredSize) && declaredSize > MAX_MEDIA_BYTES) {
+    const error = new Error('El archivo supera el límite de 32 MB.');
+    error.code = 'MEDIA_TOO_LARGE';
+    throw error;
   }
-  return buffer;
+  const stream = await downloadContentFromMessage(mediaNode, type);
+  const chunks = [];
+  let totalLength = 0;
+  for await (const chunk of stream) {
+    chunks.push(chunk);
+    totalLength += chunk.length;
+    if (totalLength > MAX_MEDIA_BYTES) {
+      const error = new Error('El archivo supera el límite de 32 MB.');
+      error.code = 'MEDIA_TOO_LARGE';
+      throw error;
+    }
+  }
+  return totalLength ? Buffer.concat(chunks, totalLength) : Buffer.alloc(0);
+}
+
+export function downloadBaileysMedia(mediaNode, type) {
+  return runMediaDownload(() => downloadBaileysMediaInternal(mediaNode, type));
 }
 
 /**
  * Convierte un GIF animado a video MP4 optimizado para WhatsApp (gifPlayback: true)
  */
-export async function gifToMp4(gifBuffer) {
+async function gifToMp4Internal(gifBuffer) {
   const tmpId = randomBytes(6).toString('hex');
   const inputPath = path.join(os.tmpdir(), `kyoto_gif_${tmpId}.gif`);
   const outputPath = path.join(os.tmpdir(), `kyoto_mp4_${tmpId}.mp4`);
@@ -113,10 +138,14 @@ export async function gifToMp4(gifBuffer) {
   });
 }
 
+export function gifToMp4(gifBuffer) {
+  return runMediaTask(() => gifToMp4Internal(gifBuffer));
+}
+
 /**
  * Convierte un buffer de imagen a sticker WebP optimizado (512x512)
  */
-export async function imageToWebp(imageBuffer) {
+async function imageToWebpInternal(imageBuffer) {
   const sharpInstance = await getSharp();
   if (sharpInstance) {
     const webp = await sharpInstance(imageBuffer)
@@ -162,10 +191,14 @@ export async function imageToWebp(imageBuffer) {
   });
 }
 
+export function imageToWebp(imageBuffer) {
+  return runMediaTask(() => imageToWebpInternal(imageBuffer));
+}
+
 /**
  * Convierte un buffer WebP a imagen PNG
  */
-export async function webpToPng(webpBuffer) {
+async function webpToPngInternal(webpBuffer) {
   const sharpInstance = await getSharp();
   if (sharpInstance) {
     return await sharpInstance(webpBuffer)
@@ -200,10 +233,14 @@ export async function webpToPng(webpBuffer) {
   });
 }
 
+export function webpToPng(webpBuffer) {
+  return runMediaTask(() => webpToPngInternal(webpBuffer));
+}
+
 /**
  * Convierte un video/GIF corto a sticker WebP animado
  */
-export async function videoToWebp(videoBuffer) {
+async function videoToWebpInternal(videoBuffer) {
   const tmpId = randomBytes(6).toString('hex');
   const inputPath = path.join(os.tmpdir(), `kyoto_in_${tmpId}.mp4`);
   const outputPath = path.join(os.tmpdir(), `kyoto_out_${tmpId}.webp`);
@@ -237,10 +274,14 @@ export async function videoToWebp(videoBuffer) {
   });
 }
 
+export function videoToWebp(videoBuffer) {
+  return runMediaTask(() => videoToWebpInternal(videoBuffer));
+}
+
 /**
  * Convierte un sticker animado WebP a video MP4
  */
-export async function webpToVideo(webpBuffer) {
+async function webpToVideoInternal(webpBuffer) {
   const tmpId = randomBytes(6).toString('hex');
   const inputPath = path.join(os.tmpdir(), `kyoto_in_${tmpId}.webp`);
   const outputPath = path.join(os.tmpdir(), `kyoto_out_${tmpId}.mp4`);
@@ -266,4 +307,8 @@ export async function webpToVideo(webpBuffer) {
         reject(err);
       });
   });
+}
+
+export function webpToVideo(webpBuffer) {
+  return runMediaTask(() => webpToVideoInternal(webpBuffer));
 }

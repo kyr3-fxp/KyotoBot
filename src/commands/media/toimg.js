@@ -1,5 +1,4 @@
-import { downloadContentFromMessage } from '@whiskeysockets/baileys';
-import { webpToPng } from '../../utils/media.js';
+import { downloadBaileysMedia, webpToPng } from '../../utils/media.js';
 
 export default {
   name: 'toimg',
@@ -27,11 +26,7 @@ export default {
     try {
       await sock.sendMessage(remoteJid, { react: { text: '⏳', key: msg.key } });
 
-      const stream = await downloadContentFromMessage(stickerNode, 'sticker');
-      let buffer = Buffer.from([]);
-      for await (const chunk of stream) {
-        buffer = Buffer.concat([buffer, chunk]);
-      }
+      const buffer = await downloadBaileysMedia(stickerNode, 'sticker');
 
       const pngBuffer = await webpToPng(buffer);
 
