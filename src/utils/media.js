@@ -5,6 +5,7 @@ import path from 'path';
 import os from 'os';
 import { randomBytes } from 'crypto';
 import { downloadContentFromMessage } from '@whiskeysockets/baileys';
+import { addKyotoStickerMetadata } from './stickerMetadata.js';
 
 // Configurar binario de ffmpeg de manera segura para cualquier SO (Windows, Linux, Android/Termux)
 if (fs.existsSync('/data/data/com.termux/files/usr/bin/ffmpeg')) {
@@ -118,7 +119,7 @@ export async function gifToMp4(gifBuffer) {
 export async function imageToWebp(imageBuffer) {
   const sharpInstance = await getSharp();
   if (sharpInstance) {
-    return await sharpInstance(imageBuffer)
+    const webp = await sharpInstance(imageBuffer)
       .ensureAlpha()
       .resize(512, 512, {
         fit: 'contain',
@@ -126,6 +127,7 @@ export async function imageToWebp(imageBuffer) {
       })
       .webp({ quality: 80, alphaQuality: 100 })
       .toBuffer();
+    return addKyotoStickerMetadata(webp);
   }
 
   // Fallback con FFmpeg si sharp no está disponible en la plataforma (ej. Termux)
@@ -146,7 +148,7 @@ export async function imageToWebp(imageBuffer) {
       .save(outputPath)
       .on('end', () => {
         try {
-          const result = fs.readFileSync(outputPath);
+          const result = addKyotoStickerMetadata(fs.readFileSync(outputPath));
           try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
           resolve(result);
         } catch (e) {
@@ -224,7 +226,7 @@ export async function videoToWebp(videoBuffer) {
       .toFormat('webp')
       .save(outputPath)
       .on('end', () => {
-        const result = fs.readFileSync(outputPath);
+        const result = addKyotoStickerMetadata(fs.readFileSync(outputPath));
         try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
         resolve(result);
       })
