@@ -183,6 +183,7 @@ async function startBot() {
 
   // Escuchar mensajes entrantes, guardarlos para reintentos y procesarlos con el manejador
   sock.ev.on('messages.upsert', async (m) => {
+    const upsertStartedAt = Date.now();
     console.log(`[UPSERT] Tipo: ${m.type} | Mensajes recibidos: ${m.messages?.length || 0}`);
     if (m.messages) {
       for (const msg of m.messages) {
@@ -192,6 +193,7 @@ async function startBot() {
       }
     }
     await handler.handleMessages(sock, m);
+    console.log(`[UPSERT completado] ${m.messages?.length || 0} mensaje(s) en ${Date.now() - upsertStartedAt} ms`);
   });
 
   // Manejar bienvenida para nuevos participantes de grupos

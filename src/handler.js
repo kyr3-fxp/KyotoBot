@@ -133,6 +133,7 @@ export class MessageHandler {
       for (const msg of m.messages) {
         // Ignorar mensajes vacíos o actualizaciones de estado de WhatsApp
         if (!msg.message || msg.key.remoteJid === 'status@broadcast') continue;
+        const startTimestamp = Date.now();
 
         const remoteJid = msg.key.remoteJid;
         const isGroup = remoteJid.endsWith('@g.us');
@@ -183,7 +184,6 @@ export class MessageHandler {
         // Si no empieza con el prefijo configurado, ignorar
         if (!text || !text.startsWith(this.prefix)) continue;
 
-        const startTimestamp = Date.now();
         const rawWithoutPrefix = text.slice(this.prefix.length).trim();
         const [commandName, ...args] = rawWithoutPrefix.split(/\s+/);
         const lowerCmdName = commandName.toLowerCase();
@@ -267,7 +267,7 @@ export class MessageHandler {
             prefix: this.prefix,
             startTimestamp
           });
-          console.log(`[Comando completado] "${command.name}" para @${cleanSender}`);
+          console.log(`[Comando completado] "${command.name}" para @${cleanSender} (${Date.now() - startTimestamp} ms)`);
         } catch (cmdError) {
           console.error(`[Error al ejecutar ${command.name}]`, cmdError);
           // Si el comando es delete, mantener silencio absoluto

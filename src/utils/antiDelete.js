@@ -52,12 +52,12 @@ class AntiDeleteTracker {
     this.cache = new Map(); // id -> entry
     this.deletedStore = new Map(); // id -> entry
     this.deletedByChat = new Map(); // remoteJid -> [id1, id2, ...]
-    this.maxSize = 400; // Reducido para evitar saturación de RAM con buffers multimedia
+    this.maxSize = 400; // Conserva solo referencias a mensajes; los medios se descargan bajo demanda
   }
 
   /**
    * Almacena un mensaje en memoria para reintentos (getMessage)
-   * y guarda buffer multimedia para recuperación bajo demanda con !undel.
+   * y guarda la referencia al nodo multimedia para recuperación bajo demanda con !undel.
    */
   async store(msg) {
     if (!msg || !msg.key || !msg.key.id || !msg.message) return;
@@ -118,16 +118,8 @@ class AntiDeleteTracker {
     }
     this.cache.set(id, entry);
 
-    // Pre-descargar buffer de forma silenciosa para que esté listo ante borrados
-    if (mediaNode && mediaType) {
-      downloadBaileysMedia(mediaNode, mediaType)
-        .then(buffer => {
-          if (buffer && buffer.length > 0) {
-            entry.mediaBuffer = buffer;
-          }
-        })
-        .catch(() => {});
-    }
+    // Descargar el medio solo si se elimina. La descarga anticipada duplicaba
+    // el trabajo de los comandos multimedia y retenía archivos grandes en RAM.
   }
 
   /**
