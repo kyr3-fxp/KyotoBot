@@ -45,7 +45,7 @@ export default {
         try {
           await sendSoundSticker(sock, remoteJid, stickerWebp, buffer, seconds, msg);
         } catch (soundError) {
-          if (!/does not contain any stream|matches no streams|no audio/i.test(soundError.message || '')) throw soundError;
+          console.warn('[Sticker sonido] No se pudo adjuntar audio; se enviará sin sonido:', soundError.message);
           await sock.sendMessage(remoteJid, { sticker: stickerWebp }, { quoted: msg });
         }
         await sock.sendMessage(remoteJid, { react: { text: '✅', key: msg.key } });

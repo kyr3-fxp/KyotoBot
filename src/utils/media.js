@@ -175,12 +175,13 @@ async function imageToWebpInternal(imageBuffer) {
       ])
       .toFormat('webp')
       .save(outputPath)
-      .on('end', () => {
+      .on('end', async () => {
         try {
-          const result = addKyotoStickerMetadata(fs.readFileSync(outputPath));
+          const result = await addKyotoStickerMetadata(fs.readFileSync(outputPath));
           try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
           resolve(result);
         } catch (e) {
+          try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
           reject(e);
         }
       })
@@ -262,10 +263,15 @@ async function videoToWebpInternal(videoBuffer) {
       ])
       .toFormat('webp')
       .save(outputPath)
-      .on('end', () => {
-        const result = addKyotoStickerMetadata(fs.readFileSync(outputPath));
-        try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
-        resolve(result);
+      .on('end', async () => {
+        try {
+          const result = await addKyotoStickerMetadata(fs.readFileSync(outputPath));
+          try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
+          resolve(result);
+        } catch (error) {
+          try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
+          reject(error);
+        }
       })
       .on('error', (err) => {
         try { fs.unlinkSync(inputPath); fs.unlinkSync(outputPath); } catch {}
