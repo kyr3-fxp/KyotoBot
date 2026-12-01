@@ -1,4 +1,5 @@
 import { downloadBaileysMedia, webpToVideo } from '../../utils/media.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'tovideo',
@@ -7,7 +8,9 @@ export default {
   usage: '!tovideo (respondiendo a un sticker animado)',
   category: 'media',
   async execute({ sock, msg, remoteJid, quotedMsg }) {
-    const stickerNode = quotedMsg?.stickerMessage || msg.message?.stickerMessage;
+    const stickerNode =
+      unwrapMessage(quotedMsg)?.stickerMessage ||
+      unwrapMessage(msg.message)?.stickerMessage;
 
     if (!stickerNode) {
       await sock.sendMessage(remoteJid, {

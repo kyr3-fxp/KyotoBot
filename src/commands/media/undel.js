@@ -31,16 +31,39 @@ export default {
 
     try {
       // 1. Mensaje con archivo multimedia recuperado
-      if (deleted.mediaType && deleted.mediaBuffer) {
+      if (deleted.mediaType) {
+        const mediaBuffer = await antiDeleteTracker.ensureMediaBuffer(deleted);
         const captionText = deleted.caption
           ? `Mensaje borrado de @${cleanNum}.\n-${deleted.caption}-`
           : `Mensaje borrado de @${cleanNum}.`;
+
+        if (!mediaBuffer || mediaBuffer.length === 0) {
+          const mediaLabels = {
+            image: "foto",
+            video: "video",
+            sticker: "sticker",
+            audio: "audio",
+            document: "documento",
+          };
+          const mediaLabel =
+            mediaLabels[deleted.mediaType] || "archivo multimedia";
+          const captionNote = deleted.caption ? `\n-${deleted.caption}-` : "";
+          await sock.sendMessage(
+            remoteJid,
+            {
+              text: `⚠️ Mensaje borrado de @${cleanNum}.\nNo se pudo recuperar la ${mediaLabel} desde los servidores de WhatsApp.${captionNote}`,
+              mentions,
+            },
+            { quoted: msg },
+          );
+          return;
+        }
 
         if (deleted.mediaType === "image") {
           await sock.sendMessage(
             remoteJid,
             {
-              image: deleted.mediaBuffer,
+              image: mediaBuffer,
               caption: captionText,
               mentions,
             },
@@ -53,7 +76,7 @@ export default {
           await sock.sendMessage(
             remoteJid,
             {
-              video: deleted.mediaBuffer,
+              video: mediaBuffer,
               caption: captionText,
               mentions,
             },
@@ -72,7 +95,7 @@ export default {
             { quoted: msg },
           );
           await sock.sendMessage(remoteJid, {
-            sticker: deleted.mediaBuffer,
+            sticker: mediaBuffer,
           });
           return;
         }
@@ -87,7 +110,7 @@ export default {
             { quoted: msg },
           );
           await sock.sendMessage(remoteJid, {
-            audio: deleted.mediaBuffer,
+            audio: mediaBuffer,
             mimetype: "audio/mp4",
             ptt: Boolean(deleted.mediaNode?.ptt),
           });
@@ -98,7 +121,7 @@ export default {
           await sock.sendMessage(
             remoteJid,
             {
-              document: deleted.mediaBuffer,
+              document: mediaBuffer,
               mimetype:
                 deleted.mediaNode?.mimetype || "application/octet-stream",
               fileName: deleted.mediaNode?.fileName || "documento",

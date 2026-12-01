@@ -16,7 +16,7 @@ function formatUptime(seconds) {
 
 export default {
   name: 'info',
-  aliases: ['botinfo', 'status'],
+  aliases: ['botinfo'],
   description: 'Muestra estadísticas del sistema y estado del bot.',
   usage: '!info',
   category: 'general',

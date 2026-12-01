@@ -1,13 +1,16 @@
 import { downloadBaileysMedia, webpToPng } from '../../utils/media.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'toimg',
-  aliases: ['a広imagen', 'toimage'],
+  aliases: ['aimagen', 'toimage'],
   description: 'Convierte un sticker estático de vuelta a formato de imagen PNG.',
   usage: '!toimg (respondiendo a un sticker estático)',
   category: 'media',
   async execute({ sock, msg, remoteJid, quotedMsg }) {
-    const stickerNode = quotedMsg?.stickerMessage || msg.message?.stickerMessage;
+    const stickerNode =
+      unwrapMessage(quotedMsg)?.stickerMessage ||
+      unwrapMessage(msg.message)?.stickerMessage;
 
     if (!stickerNode) {
       await sock.sendMessage(remoteJid, {

@@ -21,6 +21,12 @@ export function unwrapMessage(msgContent) {
       content = content.documentWithCaptionMessage.message;
     } else if (content.deviceSentMessage?.message) {
       content = content.deviceSentMessage.message;
+    } else if (content.associatedChildMessage?.message) {
+      content = content.associatedChildMessage.message;
+    } else if (content.editedMessage?.message) {
+      content = content.editedMessage.message;
+    } else if (content.groupStatusMentionMessage?.message) {
+      content = content.groupStatusMentionMessage.message;
     } else {
       break;
     }
@@ -47,12 +53,16 @@ export function extractText(message) {
   ).trim();
 }
 
+const MAX_IMAGE_PREFETCH_BYTES = 5 * 1024 * 1024;
+const MAX_CACHED_IMAGE_BUFFERS = 30;
+
 class AntiDeleteTracker {
   constructor() {
     this.cache = new Map(); // id -> entry
     this.deletedStore = new Map(); // id -> entry
     this.deletedByChat = new Map(); // remoteJid -> [id1, id2, ...]
-    this.maxSize = 400; // Conserva solo referencias a mensajes; los medios se descargan bajo demanda
+    this.cachedImageIds = []; // Limita el número de buffers de imagen pre-descargados en caché
+    this.maxSize = 400; // Conserva referencias a mensajes; pre-descarga solo fotos ligeras
   }
 
   /**
@@ -109,6 +119,7 @@ class AntiDeleteTracker {
       mediaNode,
       caption,
       mediaBuffer: null,
+      mediaPromise: null,
       timestamp: msg.messageTimestamp || Date.now()
     };
 
@@ -118,8 +129,83 @@ class AntiDeleteTracker {
     }
     this.cache.set(id, entry);
 
-    // Descargar el medio solo si se elimina. La descarga anticipada duplicaba
-    // el trabajo de los comandos multimedia y retenía archivos grandes en RAM.
+    // Pre-descargar fotos ligeras en segundo plano para asegurar recuperación aunque se borren de inmediato
+    if (
+      mediaType === 'image' &&
+      mediaNode &&
+      (!mediaNode.fileLength || Number(mediaNode.fileLength) <= MAX_IMAGE_PREFETCH_BYTES)
+    ) {
+      this.prefetchImageBuffer(id, entry);
+    }
+  }
+
+  /**
+   * Pre-descarga una foto en caché manteniendo un tope de buffers en RAM
+   */
+  prefetchImageBuffer(id, entry) {
+    this.ensureMediaBuffer(entry, { allowThumbnailFallback: false })
+      .then((buffer) => {
+        if (!buffer || buffer.length === 0 || !this.cache.has(id)) return;
+        this.cachedImageIds.push(id);
+        while (this.cachedImageIds.length > MAX_CACHED_IMAGE_BUFFERS) {
+          const oldestId = this.cachedImageIds.shift();
+          if (!oldestId || this.deletedStore.has(oldestId)) continue;
+          const oldestEntry = this.cache.get(oldestId);
+          if (oldestEntry) {
+            oldestEntry.mediaBuffer = null;
+          }
+        }
+      })
+      .catch(() => {});
+  }
+
+  /**
+   * Garantiza la descarga del medio (con deduplicación de descargas simultáneas)
+   */
+  async ensureMediaBuffer(entry, { allowThumbnailFallback = true } = {}) {
+    if (!entry || !entry.mediaType) return null;
+    if (entry.mediaBuffer && entry.mediaBuffer.length > 0) {
+      return entry.mediaBuffer;
+    }
+
+    if (entry.mediaPromise) {
+      await entry.mediaPromise;
+      if (entry.mediaBuffer && entry.mediaBuffer.length > 0) {
+        return entry.mediaBuffer;
+      }
+    }
+
+    if (entry.mediaNode?.mediaKey) {
+      entry.mediaPromise = downloadBaileysMedia(entry.mediaNode, entry.mediaType)
+        .then((buffer) => {
+          if (buffer && buffer.length > 0) {
+            entry.mediaBuffer = buffer;
+            return buffer;
+          }
+          return null;
+        })
+        .catch((err) => {
+          console.warn(
+            `[AntiDelete] Error descargando ${entry.mediaType} (${entry.key?.id || 'sin-id'}):`,
+            err?.message || err
+          );
+          return null;
+        })
+        .finally(() => {
+          entry.mediaPromise = null;
+        });
+
+      const downloaded = await entry.mediaPromise;
+      if (downloaded && downloaded.length > 0) {
+        return downloaded;
+      }
+    }
+
+    if (allowThumbnailFallback && entry.mediaType === 'image' && entry.mediaNode?.jpegThumbnail?.length) {
+      return Buffer.from(entry.mediaNode.jpegThumbnail);
+    }
+
+    return null;
   }
 
   /**
@@ -132,12 +218,21 @@ class AntiDeleteTracker {
   }
 
   /**
+   * Obtiene la entrada completa en caché para un ID de mensaje
+   */
+  getMessageEntry(id) {
+    if (!id) return null;
+    return this.cache.get(id) || this.deletedStore.get(id) || null;
+  }
+
+  /**
    * Registra silenciosamente un mensaje como eliminado sin enviar alertas automáticas al chat.
    * Queda disponible para ser consultado con el comando !undel.
    */
   async handleRevoke(sock, targetKey) {
     if (!targetKey || !targetKey.id) return;
     const targetId = targetKey.id;
+    if (this.deletedStore.has(targetId)) return;
 
     const cached = this.cache.get(targetId);
     if (!cached) return;
@@ -148,14 +243,7 @@ class AntiDeleteTracker {
     const remoteJid = cached.remoteJid || targetKey.remoteJid;
     if (!remoteJid || remoteJid === 'status@broadcast') return;
 
-    // Si aún no tenía buffer y tiene nodo, intentar descargarlo
-    if (cached.mediaType && !cached.mediaBuffer && cached.mediaNode) {
-      try {
-        cached.mediaBuffer = await downloadBaileysMedia(cached.mediaNode, cached.mediaType);
-      } catch {}
-    }
-
-    // Registrar en almacén de eliminados
+    // Registrar primero en el almacén de eliminados para evitar condición de carrera si !undel se ejecuta de inmediato
     this.deletedStore.set(targetId, cached);
     if (this.deletedStore.size > 200) {
       const oldestDeletedKey = this.deletedStore.keys().next().value;
@@ -172,6 +260,11 @@ class AntiDeleteTracker {
     if (!chatList.includes(targetId)) {
       chatList.unshift(targetId);
       if (chatList.length > 50) chatList.pop();
+    }
+
+    // Descargar el archivo multimedia si aún no estaba en memoria
+    if (cached.mediaType && !cached.mediaBuffer && cached.mediaNode) {
+      await this.ensureMediaBuffer(cached, { allowThumbnailFallback: false });
     }
 
     console.log(`[AntiDelete] Guardado mensaje eliminado (${targetId}) de @${cached.sender?.split('@')[0]} en ${remoteJid}`);
@@ -206,7 +299,8 @@ export async function handleUpsertAntiDelete(sock, msg) {
   try {
     if (!msg || !msg.message) return;
 
-    const protocol = msg.message.protocolMessage;
+    const unwrapped = unwrapMessage(msg.message);
+    const protocol = msg.message.protocolMessage || unwrapped?.protocolMessage;
     if (protocol) {
       // Protocol REVOKE (tipo 0)
       if (protocol.type === 0 && protocol.key) {

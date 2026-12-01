@@ -1,8 +1,10 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { areJidsSameUser } from '@whiskeysockets/baileys';
 import { db } from './database.js';
 import { checkGroupAdmin, normalizeJid } from './utils/permissions.js';
+import { antiDeleteTracker, unwrapMessage } from './utils/antiDelete.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -64,28 +66,7 @@ export class MessageHandler {
    * Desenvuelve capas comunes de Baileys (ephemeral, viewOnce, deviceSent, etc.)
    */
   unwrapMessage(msgContent) {
-    if (!msgContent) return null;
-    let content = msgContent;
-    let iterations = 0;
-    while (content && iterations < 5) {
-      if (content.ephemeralMessage?.message) {
-        content = content.ephemeralMessage.message;
-      } else if (content.viewOnceMessage?.message) {
-        content = content.viewOnceMessage.message;
-      } else if (content.viewOnceMessageV2?.message) {
-        content = content.viewOnceMessageV2.message;
-      } else if (content.viewOnceMessageV2Extension?.message) {
-        content = content.viewOnceMessageV2Extension.message;
-      } else if (content.documentWithCaptionMessage?.message) {
-        content = content.documentWithCaptionMessage.message;
-      } else if (content.deviceSentMessage?.message) {
-        content = content.deviceSentMessage.message;
-      } else {
-        break;
-      }
-      iterations++;
-    }
-    return content;
+    return unwrapMessage(msgContent);
   }
 
   /**
@@ -157,7 +138,19 @@ export class MessageHandler {
         // --- 1. Filtro de Silenciado (Mute) ---
         if (isGroup && !isFromMe) {
           const groupConfig = db.getGroup(remoteJid);
-          if (groupConfig.muted && groupConfig.muted.includes(cleanSender)) {
+          const senderCandidates = new Set(
+            [
+              cleanSender,
+              msg.key.participant,
+              msg.key.participantPn,
+              msg.key.participantLid,
+              msg.key.senderPn,
+              msg.key.senderLid
+            ]
+              .filter(Boolean)
+              .map(id => id.split(':')[0].split('@')[0])
+          );
+          if (groupConfig.muted && groupConfig.muted.some(id => senderCandidates.has(id))) {
             // Eliminar mensaje del usuario silenciado
             await sock.sendMessage(remoteJid, { delete: msg.key });
             continue;
@@ -221,21 +214,35 @@ export class MessageHandler {
           unwrapped.templateButtonReplyMessage?.contextInfo ||
           unwrapped.listResponseMessage?.contextInfo;
 
-        const quotedMsg = contextInfo?.quotedMessage || null;
+        const quotedMsg = this.unwrapMessage(contextInfo?.quotedMessage) || null;
         const quotedParticipant = contextInfo?.participant || null;
 
         let quotedKey = null;
         if (contextInfo?.stanzaId) {
-          const isQuotedFromMe = Boolean(
-            contextInfo.participant &&
-            botId &&
-            contextInfo.participant.split(':')[0].split('@')[0] === botId.split(':')[0].split('@')[0]
-          );
+          const botLid = sock?.user?.lid || sock?.authState?.creds?.me?.lid || '';
+          const cachedQuoted = antiDeleteTracker.getMessageEntry(contextInfo.stanzaId);
+          const isSameAsBot = (jid) => {
+            if (!jid) return false;
+            try {
+              if (botId && areJidsSameUser(jid, botId)) return true;
+              if (botLid && areJidsSameUser(jid, botLid)) return true;
+            } catch {}
+            const clean = jid.split(':')[0].split('@')[0];
+            return Boolean(
+              (botId && clean === botId.split(':')[0].split('@')[0]) ||
+              (botLid && clean === botLid.split(':')[0].split('@')[0])
+            );
+          };
+
+          const isQuotedFromMe = cachedQuoted?.key
+            ? Boolean(cachedQuoted.key.fromMe)
+            : isSameAsBot(contextInfo.participant);
+
           quotedKey = {
-            remoteJid: remoteJid,
+            remoteJid: cachedQuoted?.key?.remoteJid || remoteJid,
             id: contextInfo.stanzaId,
             fromMe: isQuotedFromMe,
-            participant: contextInfo.participant || undefined
+            participant: cachedQuoted?.key?.participant || contextInfo.participant || undefined
           };
 
           m.quoted = {

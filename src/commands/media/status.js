@@ -1,4 +1,5 @@
 import { downloadBaileysMedia } from '../../utils/media.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'status',
@@ -14,12 +15,7 @@ export default {
       return;
     }
 
-    // Desempaquetar capas posibles
-    let inner = quotedMsg;
-    if (inner.ephemeralMessage?.message) inner = inner.ephemeralMessage.message;
-    if (inner.viewOnceMessage?.message) inner = inner.viewOnceMessage.message;
-    if (inner.viewOnceMessageV2?.message) inner = inner.viewOnceMessageV2.message;
-    if (inner.documentWithCaptionMessage?.message) inner = inner.documentWithCaptionMessage.message;
+    const inner = unwrapMessage(quotedMsg) || {};
 
     const isStatusContext =
       contextInfo?.remoteJid === 'status@broadcast' ||

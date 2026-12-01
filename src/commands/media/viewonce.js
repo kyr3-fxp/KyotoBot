@@ -1,4 +1,5 @@
 import { downloadBaileysMedia } from '../../utils/media.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'viewonce',
@@ -16,13 +17,7 @@ export default {
       return;
     }
 
-    // Desempaquetar capas internas de ViewOnce
-    let inner = targetMsg;
-    if (inner.ephemeralMessage?.message) inner = inner.ephemeralMessage.message;
-    if (inner.viewOnceMessage?.message) inner = inner.viewOnceMessage.message;
-    if (inner.viewOnceMessageV2?.message) inner = inner.viewOnceMessageV2.message;
-    if (inner.viewOnceMessageV2Extension?.message) inner = inner.viewOnceMessageV2Extension.message;
-    if (inner.documentWithCaptionMessage?.message) inner = inner.documentWithCaptionMessage.message;
+    const inner = unwrapMessage(targetMsg) || {};
 
     const imageNode = inner.imageMessage;
     const videoNode = inner.videoMessage;

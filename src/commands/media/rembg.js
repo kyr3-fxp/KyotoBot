@@ -1,4 +1,5 @@
 import { downloadBaileysMedia, imageToWebp } from '../../utils/media.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'rembg',
@@ -7,7 +8,9 @@ export default {
   usage: '!rembg (respondiendo a una imagen)',
   category: 'media',
   async execute({ sock, remoteJid, quotedMsg, msg }) {
-    const imageNode = quotedMsg?.imageMessage || msg.message?.imageMessage;
+    const imageNode =
+      unwrapMessage(quotedMsg)?.imageMessage ||
+      unwrapMessage(msg.message)?.imageMessage;
 
     if (!imageNode) {
       await sock.sendMessage(remoteJid, {

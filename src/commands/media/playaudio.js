@@ -1,6 +1,58 @@
 import yts from 'yt-search';
 import ytScraper from '@vreden/youtube_scraper';
 import axios from 'axios';
+import { execFile } from 'child_process';
+import { promisify } from 'util';
+import fs from 'fs';
+import os from 'os';
+import path from 'path';
+import { randomBytes } from 'crypto';
+
+const execFileAsync = promisify(execFile);
+
+let ffmpegDir = null;
+try {
+  if (fs.existsSync('/data/data/com.termux/files/usr/bin/ffmpeg')) {
+    ffmpegDir = '/data/data/com.termux/files/usr/bin';
+  } else {
+    const installer = await import('@ffmpeg-installer/ffmpeg');
+    const installerPath = installer?.default?.path || installer?.path;
+    if (installerPath && fs.existsSync(installerPath)) {
+      ffmpegDir = path.dirname(installerPath);
+    }
+  }
+} catch {}
+
+async function downloadAudioWithYtDlp(videoUrl) {
+  const id = randomBytes(6).toString('hex');
+  const outTemplate = path.join(os.tmpdir(), `kyoto_playaudio_${id}.%(ext)s`);
+  const expectedMp3 = path.join(os.tmpdir(), `kyoto_playaudio_${id}.mp3`);
+  const args = [
+    '--no-playlist',
+    '--no-warnings',
+    ...(ffmpegDir ? ['--ffmpeg-location', ffmpegDir] : []),
+    '-x',
+    '--audio-format',
+    'mp3',
+    '--audio-quality',
+    '128K',
+    '-o',
+    outTemplate,
+    videoUrl
+  ];
+
+  try {
+    await execFileAsync('yt-dlp', args, { timeout: 60000 });
+    if (!fs.existsSync(expectedMp3)) {
+      throw new Error('yt-dlp no generó el archivo MP3 esperado.');
+    }
+    return await fs.promises.readFile(expectedMp3);
+  } finally {
+    try {
+      if (fs.existsSync(expectedMp3)) await fs.promises.unlink(expectedMp3);
+    } catch {}
+  }
+}
 
 export default {
   name: 'playaudio',
@@ -81,7 +133,7 @@ export default {
         await sock.sendMessage(remoteJid, { text: infoText }, { quoted: msg });
       }
 
-      // 2. Extraer el enlace de descarga MP3
+      // 2. Extraer el enlace de descarga MP3 o usar yt-dlp como respaldo
       let downloadUrl = null;
       try {
         let ytRes = await ytScraper.ytmp3(video.url, 128);
@@ -96,25 +148,34 @@ export default {
         console.error('[PlayAudio Scraper Error]', scrapeErr);
       }
 
-      if (!downloadUrl) {
+      // 3. Descargar el buffer de audio (CDN directo o fallback yt-dlp)
+      let audioBuffer = null;
+      if (downloadUrl) {
+        const audioResponse = await axios.get(downloadUrl, {
+          responseType: 'arraybuffer',
+          timeout: 45000,
+          headers: {
+            'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
+          }
+        });
+        audioBuffer = Buffer.from(audioResponse.data);
+      } else {
+        try {
+          audioBuffer = await downloadAudioWithYtDlp(video.url);
+        } catch (ytDlpErr) {
+          console.error('[PlayAudio yt-dlp Fallback Error]', ytDlpErr?.message || ytDlpErr);
+        }
+      }
+
+      if (!audioBuffer || audioBuffer.length === 0) {
         await sock.sendMessage(
           remoteJid,
-          { text: '❌ No se pudo obtener el enlace de descarga para este audio.' },
+          { text: '❌ No se pudo obtener o descargar el audio de esta canción.' },
           { quoted: msg }
         );
         return;
       }
 
-      // 3. Descargar el buffer de audio
-      const audioResponse = await axios.get(downloadUrl, {
-        responseType: 'arraybuffer',
-        timeout: 45000,
-        headers: {
-          'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36'
-        }
-      });
-
-      const audioBuffer = Buffer.from(audioResponse.data);
       const cleanTitle = video.title.replace(/[\\/:*?"<>|]/g, '').trim();
 
       // Metadatos de carátula para el reproductor de WhatsApp

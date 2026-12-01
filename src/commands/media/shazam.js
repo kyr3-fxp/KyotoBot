@@ -1,4 +1,5 @@
 import { downloadBaileysMedia } from '../../utils/media.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'shazam',
@@ -7,8 +8,9 @@ export default {
   usage: '!shazam (respondiendo a un audio o nota de voz)',
   category: 'media',
   async execute({ sock, remoteJid, quotedMsg, msg }) {
-    const audioNode = quotedMsg?.audioMessage || msg.message?.audioMessage;
-    const videoNode = quotedMsg?.videoMessage || msg.message?.videoMessage;
+    const targetMsg = unwrapMessage(quotedMsg) || unwrapMessage(msg.message) || {};
+    const audioNode = targetMsg.audioMessage;
+    const videoNode = targetMsg.videoMessage;
 
     if (!audioNode && !videoNode) {
       await sock.sendMessage(remoteJid, {

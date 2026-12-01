@@ -1,5 +1,6 @@
 import { downloadBaileysMedia, imageToWebp, videoToWebp, getMediaDuration } from '../../utils/media.js';
 import { sendSoundSticker } from '../../utils/soundSticker.js';
+import { unwrapMessage } from '../../utils/antiDelete.js';
 
 export default {
   name: 'sticker',
@@ -9,7 +10,7 @@ export default {
   category: 'media',
   async execute({ sock, msg, remoteJid, quotedMsg }) {
     try {
-      const targetMessage = quotedMsg || msg.message;
+      const targetMessage = unwrapMessage(quotedMsg) || unwrapMessage(msg.message) || {};
       const imageNode = targetMessage.imageMessage;
       const videoNode = targetMessage.videoMessage;
 

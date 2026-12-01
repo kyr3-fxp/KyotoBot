@@ -23,19 +23,22 @@ export function isUserMatch(participant, targetJid, targetLid) {
   if (!participant) return false;
   const pId = participant.id || '';
   const pLid = participant.lid || '';
-  const pPhone = participant.phoneNumber || '';
+  // Baileys 6.7+ expone el PN en `participant.jid` (en versiones previas/custom en `phoneNumber`)
+  const pPhone = participant.jid || participant.phoneNumber || '';
 
   // 1. areJidsSameUser de Baileys (comparación nativa)
   if (targetJid) {
     try {
       if (areJidsSameUser(pId, targetJid)) return true;
       if (pPhone && areJidsSameUser(pPhone, targetJid)) return true;
+      if (pLid && areJidsSameUser(pLid, targetJid)) return true;
     } catch {}
   }
   if (targetLid) {
     try {
       if (areJidsSameUser(pId, targetLid)) return true;
       if (pLid && areJidsSameUser(pLid, targetLid)) return true;
+      if (pPhone && areJidsSameUser(pPhone, targetLid)) return true;
     } catch {}
   }
 
@@ -44,6 +47,12 @@ export function isUserMatch(participant, targetJid, targetLid) {
   if (normTarget) {
     if (normalizeJid(pId) === normTarget) return true;
     if (pPhone && normalizeJid(pPhone) === normTarget) return true;
+    if (pLid && normalizeJid(pLid) === normTarget) return true;
+  }
+  const normTargetLid = normalizeJid(targetLid);
+  if (normTargetLid) {
+    if (normalizeJid(pId) === normTargetLid) return true;
+    if (pLid && normalizeJid(pLid) === normTargetLid) return true;
   }
 
   // 3. Comparación numérica limpia (solo dígitos del número de teléfono)
@@ -86,17 +95,24 @@ export async function checkGroupAdmin({
 
   // Identificador del bot normalizado y LID
   const rawBotId = sock?.user?.id || sock?.user?.jid || '';
-  const botLid = sock?.user?.lid || '';
+  const botLid = sock?.user?.lid || sock?.authState?.creds?.me?.lid || '';
   const botJid = normalizeJid(rawBotId);
 
-  // Remitente normalizado (soporta sender, m.sender, msg.sender, participant)
+  // Remitente normalizado (soporta sender, PN, LID y participant)
   const rawSender =
+    msg?.key?.participantPn ||
+    msg?.key?.senderPn ||
     sender ||
     msg?.sender ||
     m?.sender ||
     (msg?.key?.fromMe ? rawBotId : (msg?.key?.participant || remoteJid));
   const senderJid = normalizeJid(rawSender);
-  const senderLid = msg?.key?.participant?.endsWith('@lid') ? msg.key.participant : '';
+  const rawSenderLid =
+    msg?.key?.participantLid ||
+    msg?.key?.senderLid ||
+    (msg?.key?.participant?.endsWith('@lid') ? msg.key.participant : '') ||
+    (sender?.endsWith('@lid') ? sender : '');
+  const senderLid = normalizeJid(rawSenderLid);
 
   // Verificación de dueño / cuenta propia del bot
   const ownerFromMe = Boolean(
