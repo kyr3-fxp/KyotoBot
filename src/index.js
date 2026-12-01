@@ -1,4 +1,11 @@
-import { makeWASocket, useMultiFileAuthState, DisconnectReason, makeCacheableSignalKeyStore } from '@whiskeysockets/baileys';
+import {
+  makeWASocket,
+  useMultiFileAuthState,
+  DisconnectReason,
+  makeCacheableSignalKeyStore,
+  fetchLatestWaWebVersion,
+  fetchLatestBaileysVersion
+} from '@whiskeysockets/baileys';
 import NodeCache from 'node-cache';
 import pino from 'pino';
 import qrcode from 'qrcode-terminal';
@@ -56,6 +63,16 @@ process.on('unhandledRejection', (reason) => {
   console.error('[Rechazo de promesa no controlado]:', reason);
 });
 
+async function resolveWhatsAppVersion() {
+  const waWeb = await fetchLatestWaWebVersion({ timeout: 10000 });
+  if (waWeb?.isLatest && Array.isArray(waWeb.version)) {
+    return waWeb;
+  }
+
+  console.warn('⚠️ No se pudo obtener la versión en vivo de WhatsApp Web, usando respaldo de Baileys...');
+  return fetchLatestBaileysVersion({ timeout: 10000 });
+}
+
 async function startBot() {
   installSoundStickerSupport();
   console.log('\n=============================================');
@@ -72,8 +89,13 @@ async function startBot() {
   // Cache para reintentos de mensajes de Signal (con TTL de 5 minutos para liberar memoria)
   const msgRetryCounterCache = new NodeCache({ stdTTL: 300, checkperiod: 60 });
 
+  // Obtener la versión actual de WhatsApp Web para evitar rechazos 405 durante el handshake
+  const { version, isLatest } = await resolveWhatsAppVersion();
+  console.log(`📡 Versión de WhatsApp Web: ${version.join('.')} (actualizada: ${isLatest ? 'sí' : 'no'})`);
+
   // Instanciar socket de WhatsApp optimizado para estabilidad continua
   const sock = makeWASocket({
+    version,
     auth: {
       creds: state.creds,
       keys: makeCacheableSignalKeyStore(state.keys, logger)
@@ -161,14 +183,15 @@ async function startBot() {
       }
 
       if (!isLoggedOut) {
-        console.log('🔄 Reconectando de forma limpia en 3 segundos...');
+        const reconnectDelayMs = statusCode === 405 ? 5000 : 3000;
+        console.log(`🔄 Reconectando de forma limpia en ${reconnectDelayMs / 1000} segundos...`);
         // Si corre bajo PM2, salir permite que PM2 inicie un proceso nuevo y limpio
         if (process.env.pm_id !== undefined) {
           process.exit(1);
         } else {
           setTimeout(() => {
             startBot();
-          }, 3000);
+          }, reconnectDelayMs);
         }
       } else {
         console.error('🚫 WhatsApp rechazó la sesión (401). No se borró "auth_info". Revisa Dispositivos vinculados en el teléfono; si el dispositivo fue desvinculado, respalda "auth_info" antes de volver a vincularlo.');

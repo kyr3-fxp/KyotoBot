@@ -1,11 +1,11 @@
-import { downloadBaileysMedia, imageToWebp, videoToWebp } from '../../utils/media.js';
+import { downloadBaileysMedia, imageToWebp, videoToWebp, getMediaDuration } from '../../utils/media.js';
 import { sendSoundSticker } from '../../utils/soundSticker.js';
 
 export default {
   name: 'sticker',
   aliases: ['s', 'stiker'],
   description: 'Convierte una imagen o video corto en sticker; conserva el audio del video cuando está disponible.',
-  usage: '!s (respondiendo a una imagen o video de hasta 6 segundos)',
+  usage: '!s (respondiendo a una imagen o video de hasta 10 segundos)',
   category: 'media',
   async execute({ sock, msg, remoteJid, quotedMsg }) {
     try {
@@ -31,17 +31,24 @@ export default {
         await sock.sendMessage(remoteJid, { sticker: stickerWebp }, { quoted: msg });
         await sock.sendMessage(remoteJid, { react: { text: '✅', key: msg.key } });
       } else if (videoNode) {
-        if (videoNode.seconds > 6) {
+        if (Number(videoNode.seconds) > 10) {
           await sock.sendMessage(remoteJid, {
-            text: '⚠️ El video debe durar un máximo de 6 segundos para convertirse en sticker.'
+            text: '⚠️ El video debe durar un máximo de 10 segundos para convertirse en sticker con sonido.'
           });
           return;
         }
 
         const buffer = await downloadBaileysMedia(videoNode, 'video');
+        const duration = await getMediaDuration(buffer);
+        if (duration > 10) {
+          await sock.sendMessage(remoteJid, {
+            text: '⚠️ El video debe durar un máximo de 10 segundos para convertirse en sticker con sonido.'
+          });
+          return;
+        }
 
         const stickerWebp = await videoToWebp(buffer);
-        const seconds = Math.max(1, Math.min(6, Math.ceil(Number(videoNode.seconds) || 6)));
+        const seconds = Math.max(1, Math.min(10, Math.ceil(duration || Number(videoNode.seconds) || 10)));
         try {
           await sendSoundSticker(sock, remoteJid, stickerWebp, buffer, seconds, msg);
         } catch (soundError) {

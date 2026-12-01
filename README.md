@@ -90,7 +90,7 @@ No compartas el código de vinculación ni copies `auth_info/` al repositorio. S
 ### 🛠️ Utilidades y Herramientas Multimedia
 | Comando | Alias | Descripción |
 | :--- | :--- | :--- |
-| `!s` | `!sticker` | Convierte una imagen en sticker o un video de hasta 6 s en sticker animado con el audio original (si lo tiene). |
+| `!s` | `!sticker` | Convierte una imagen en sticker o un video de hasta 10 s en sticker animado con el audio original (si lo tiene). |
 | `!toimg` | `!toimage` | Convierte un sticker estático de vuelta a formato de imagen PNG. |
 | `!tovideo` | `!tomp4` | Convierte un sticker animado en un video MP4 reproducible. |
 | `!getpp [@usuario]` | `!perfil`, `!pfp` | Obtiene la foto de perfil en alta resolución del usuario citado, mencionado o propio. |

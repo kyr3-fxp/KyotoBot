@@ -21,6 +21,8 @@ if (fs.existsSync('/data/data/com.termux/files/usr/bin/ffmpeg')) {
       const installerPath = installer?.default?.path || installer?.path;
       if (installerPath && fs.existsSync(installerPath)) {
         ffmpeg.setFfmpegPath(installerPath);
+        const ffprobePath = path.join(path.dirname(installerPath), os.platform() === 'win32' ? 'ffprobe.exe' : 'ffprobe');
+        if (fs.existsSync(ffprobePath)) ffmpeg.setFfprobePath(ffprobePath);
       } else {
         ffmpeg.setFfmpegPath('ffmpeg');
       }
@@ -256,7 +258,7 @@ async function videoToWebpInternal(videoBuffer) {
         '-vf scale=512:512:force_original_aspect_ratio=decrease,fps=15,pad=512:512:-1:-1:color=white@0.0,split[a][b];[a]palettegen=reserve_transparent=on:transparency_color=ffffff[p];[b][p]paletteuse',
         '-loop 0',
         '-ss 00:00:00',
-        '-t 00:00:06',
+        '-t 00:00:10',
         '-preset default',
         '-an',
         '-vsync 0'
@@ -282,6 +284,26 @@ async function videoToWebpInternal(videoBuffer) {
 
 export function videoToWebp(videoBuffer) {
   return runMediaTask(() => videoToWebpInternal(videoBuffer));
+}
+
+/** Lee la duración real del archivo multimedia en segundos. */
+export function getMediaDuration(buffer) {
+  return runMediaTask(() => {
+    const id = randomBytes(6).toString('hex');
+    const inputPath = path.join(os.tmpdir(), `kyoto_probe_${id}.mp4`);
+    fs.writeFileSync(inputPath, buffer);
+    return new Promise((resolve, reject) => {
+      ffmpeg.ffprobe(inputPath, (error, metadata) => {
+        try { fs.unlinkSync(inputPath); } catch {}
+        if (error) return reject(error);
+        const duration = Number(metadata?.format?.duration);
+        if (!Number.isFinite(duration) || duration <= 0) {
+          return reject(new Error('No se pudo determinar la duración del video'));
+        }
+        resolve(duration);
+      });
+    });
+  });
 }
 
 /**
